@@ -22,7 +22,9 @@ if(WIN32)
   add_executable(PacificWarriors WIN32 ${PW_SOURCES} res/pacificwarriors.rc ${PW_MANIFEST})
   target_link_libraries(PacificWarriors PRIVATE comdlg32)
 elseif(APPLE)
-  enable_language(OBJCXX)
+  # The macOS file picker is Objective-C++. Compile it with the C++ compiler in ObjC++ mode rather than
+  # enable_language(OBJCXX), which leaks the C++17 flag onto SDL's Objective-C (.m) files and breaks them.
+  set_source_files_properties(src/filedialog_mac.mm PROPERTIES LANGUAGE CXX COMPILE_OPTIONS "-xobjective-c++")
   add_executable(PacificWarriors MACOSX_BUNDLE ${PW_SOURCES} src/filedialog_mac.mm)
   target_link_libraries(PacificWarriors PRIVATE "-framework AppKit")
   set_target_properties(PacificWarriors PROPERTIES
