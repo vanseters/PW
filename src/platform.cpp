@@ -129,7 +129,7 @@ std::string vkName(int vk) {
 }
 }
 namespace platform {
-void setRelativeMouse(bool on) { static int cur = -1; if (cur != (int)on) { SDL_SetRelativeMouseMode(on ? 1 : 0); cur = on; } }
+void setRelativeMouse(bool on) { static int cur = -1; if (cur != (int)on) { SDL_SetRelativeMouseMode(on ? SDL_TRUE : SDL_FALSE); cur = on; } }
 std::string takeDroppedFile() { std::string r = g_dropped; g_dropped.clear(); return r; }
 void message(const std::string& title, const std::string& text) { SDL_ShowSimpleMessageBox(0x40 /*INFORMATION*/, title.c_str(), text.c_str(), g_win); }
 }
