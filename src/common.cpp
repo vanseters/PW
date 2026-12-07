@@ -5,12 +5,14 @@
 
 Rng g_rng;
 static FILE* g_log = nullptr;
+static std::string g_logPath = "pacific_warriors.log";
+void setLogPath(const std::string& p) { g_logPath = p; }
 
 void logf(const char* fmt, ...) {
     va_list ap; va_start(ap, fmt);
     char buf[2048]; vsnprintf(buf, sizeof buf, fmt, ap); va_end(ap);
     fprintf(stderr, "%s\n", buf);
-    if (!g_log) g_log = fopen("pacific_warriors.log", "w");
+    if (!g_log) g_log = fopen(g_logPath.c_str(), "w");
     if (g_log) { fprintf(g_log, "%s\n", buf); fflush(g_log); }
 }
 

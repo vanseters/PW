@@ -13,6 +13,7 @@
 typedef uint8_t u8; typedef uint16_t u16; typedef uint32_t u32; typedef int32_t i32; typedef int16_t i16; typedef uint64_t u64;
 
 void logf(const char* fmt, ...);
+void setLogPath(const std::string& path);   // default: pacific_warriors.log in the working folder
 [[noreturn]] void fatal(const char* fmt, ...);
 
 static const float PI = 3.14159265358979f;

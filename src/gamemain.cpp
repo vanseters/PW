@@ -152,8 +152,63 @@ struct Game {
 };
 
 int importDisc(const std::string& cuePath, const std::string& outDir, std::string& err);
+extern void (*g_importProgress)(float);
+
+// progress bar (and percentage in the title bar) while the CD image is unpacked; game fonts aren't available yet
+static void importProgressUI(float f) {
+    static double lastDraw = -1; double t = platform::time();
+    if (f > 0 && f < 1 && t - lastDraw < 0.05) return;
+    lastDraw = t;
+    f = f < 0 ? 0 : f > 1 ? 1 : f;
+    platform::pumpEvents();
+    platform::setTitle("Pacific Warriors - setting up... " + std::to_string((int)(f * 100)) + "%");
+    render::beginFrame(0.02f, 0.03f, 0.08f);
+    render::begin2D();
+    render::fill2D(158, 228, 324, 24, 0.30f, 0.33f, 0.40f, 1);
+    render::fill2D(160, 230, 320, 20, 0.08f, 0.09f, 0.12f, 1);
+    render::fill2D(160, 230, 320 * f, 20, 0.85f, 0.68f, 0.18f, 1);
+    render::end2D();
+    render::endFrame(); platform::swap();
+}
+
+// First launch: ask for the original CD image and unpack it into the user's app-data folder.
+// Returns the data folder, or "quit".
+static std::string firstTimeSetup(std::string pick) {
+    std::string out = joinPath(platform::prefPath(), "data");
+    g_importProgress = importProgressUI;
+    // launched by double-clicking Pw.cue / dropping it on the app icon?
+    for (int i = 0; i < 5 && pick.empty(); i++) { platform::pumpEvents(); pick = platform::takeDroppedFile(); platform::sleepMs(10); }
+    std::string dir;
+    while (dir.empty()) {
+        if (pick.empty()) {
+            importProgressUI(0);
+            int c = platform::ask("Pacific Warriors - first-time setup",
+                "Welcome!\n\nTo finish setting up, the game needs your copy of the original "
+                "\"Beyond Pearl Harbor: Pacific Warriors\" CD image: the files Pw.cue and Pw.bin, kept together in one folder.\n\n"
+                "Click \"Choose CD image\" and select Pw.cue. This is only needed once.\n\n"
+                "(If intro.pwv is in the same folder, the intro movie is included too.)",
+                {"Choose CD image...", "Quit"});
+            if (c != 0) { dir = "quit"; break; }
+            pick = platform::openFileDialog("Choose Pw.cue from your Pacific Warriors CD image");
+            platform::raiseWindow();
+            if (pick.empty()) continue;
+        }
+        std::string err;
+        importProgressUI(0);
+        if (importDisc(pick, out, err) == 0) dir = out;
+        else platform::message("Pacific Warriors - that didn't work",
+                               err + "\n\nPlease choose the Pw.cue file from the Pacific Warriors CD image.");
+        platform::setTitle("Pacific Warriors");
+        pick.clear();
+        std::string dropped = platform::takeDroppedFile();   // a file dropped on the window meanwhile
+        if (dir.empty() && !dropped.empty()) pick = dropped;
+    }
+    g_importProgress = nullptr;
+    return dir;
+}
 
 int gameMain(int argc, char** argv) {
+    setLogPath(joinPath(platform::prefPath(), "pacific_warriors.log"));   // keep the log out of Downloads/Desktop
     for (int i = 1; i + 1 < argc; i++) if (std::string(argv[i]) == "--import") {
         std::string out = (i + 2 < argc) ? argv[i + 2] : joinPath(platform::basePath(), "data"), err;
         int r = importDisc(argv[i + 1], out, err);
@@ -161,15 +216,11 @@ int gameMain(int argc, char** argv) {
         return r;
     }
     std::string dir = findGameDir(argc, argv);
-    if (dir.empty()) {
-        // first run: look for the original disc image (Pw.cue) next to the executable and import it automatically
-        for (auto& c : {platform::basePath() + "Pw.cue", platform::basePath() + "../Pw.cue", platform::basePath() + "../../../Pw.cue", std::string("Pw.cue")}) {
-            if (!fileExists(c)) continue;
-            std::string err, out = joinPath(platform::basePath(), "data");
-            if (importDisc(c, out, err) == 0) { dir = out; break; }
-            logf("auto-import failed: %s", err.c_str());
-        }
-    }
+    // a disc image placed next to the game is picked up automatically on first run
+    std::string autoCue;
+    if (dir.empty())
+        for (auto& c : {platform::basePath() + "Pw.cue", platform::basePath() + "../Pw.cue", platform::basePath() + "../../../Pw.cue", std::string("Pw.cue")})
+            if (fileExists(c)) { autoCue = c; break; }
     bool hidden = false; std::string shot; int shotFrames = 0, startLevel = -1, autoState = -1;
     for (int i = 1; i < argc; i++) {
         std::string a = argv[i];
@@ -177,24 +228,15 @@ int gameMain(int argc, char** argv) {
         if (a == "--level" && i + 1 < argc) startLevel = atoi(argv[i + 1]);
         if (a == "--menu") autoState = 1;
     }
+    if (dir.empty() && hidden && !autoCue.empty()) {   // headless (tests): import without UI
+        std::string err, out = joinPath(platform::prefPath(), "data");
+        if (importDisc(autoCue, out, err) == 0) dir = out; else logf("auto-import failed: %s", err.c_str());
+    }
     g_settings.load();
     for (int i = 1; i < argc; i++) if (std::string(argv[i]) == "--fullscreen") g_settings.fullscreen = true;
     platform::init(1280, 960, g_settings.fullscreen && !hidden, hidden);
-    if (dir.empty() && !hidden) {
-        platform::message("Pacific Warriors - first run",
-            "To finish installing, drag your original 'Beyond Pearl Harbor: Pacific Warriors' disc image (Pw.cue, with Pw.bin "
-            "next to it) onto the game window.\n\nOptional: put intro.pwv next to Pw.cue to keep the intro movie.");
-        while (dir.empty()) {
-            if (!platform::pumpEvents()) { platform::shutdown(); return 0; }
-            std::string f = platform::takeDroppedFile();
-            if (!f.empty()) {
-                std::string err, out = joinPath(platform::prefPath(), "data");
-                if (importDisc(f, out, err) == 0) dir = out;
-                else platform::message("Import failed", err + "\n\nDrop the .cue file of the original CD image.");
-            }
-            render::beginFrame(0.02f, 0.03f, 0.08f); render::endFrame(); platform::swap(); platform::sleepMs(30);
-        }
-    }
+    if (dir.empty() && !hidden) dir = firstTimeSetup(autoCue);
+    if (dir == "quit") { platform::shutdown(); return 0; }
     if (dir.empty() || !vfs::init(dir)) fatal("Pacific Warriors game data not found.\n\nRun the import tool on your original CD image, then place the 'data' folder next to the game (or pass --data <folder>).");
     std::string pq = vfs::resolveLoose("pw.q");
     if (pq.empty() || !terrain::loadDatabase(pq)) fatal("PW.Q terrain database missing from the game data folder.");

@@ -22,6 +22,10 @@ std::string prefPath();
 std::string vkName(int vk);
 std::string takeDroppedFile();   // file dropped on the window (or the macOS dock icon)
 void message(const std::string& title, const std::string& text);
+int ask(const std::string& title, const std::string& text, const std::vector<std::string>& buttons); // index of button, -1 = closed
+std::string openFileDialog(const std::string& title);   // native "Open" window for a CD image; "" if cancelled
+void raiseWindow();
+void setTitle(const std::string& title);
 }
 
 #ifndef VK_BACK   // identical to the Win32 virtual-key codes; use windows.h's if already defined

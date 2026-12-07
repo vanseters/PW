@@ -16,9 +16,15 @@ set(PW_SDL_LIBRARY "" CACHE FILEPATH "libSDL2 to link when PW_SANDBOX_SHIM=ON")
 file(GLOB PW_SOURCES CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/src/*.cpp)
 
 if(WIN32)
-  add_executable(PacificWarriors WIN32 ${PW_SOURCES} res/pacificwarriors.rc)
+  if(MSVC)
+    set(PW_MANIFEST res/pacificwarriors.manifest)
+  endif()
+  add_executable(PacificWarriors WIN32 ${PW_SOURCES} res/pacificwarriors.rc ${PW_MANIFEST})
+  target_link_libraries(PacificWarriors PRIVATE comdlg32)
 elseif(APPLE)
-  add_executable(PacificWarriors MACOSX_BUNDLE ${PW_SOURCES})
+  enable_language(OBJCXX)
+  add_executable(PacificWarriors MACOSX_BUNDLE ${PW_SOURCES} src/filedialog_mac.mm)
+  target_link_libraries(PacificWarriors PRIVATE "-framework AppKit")
   set_target_properties(PacificWarriors PROPERTIES
     MACOSX_BUNDLE_BUNDLE_NAME "Pacific Warriors"
     MACOSX_BUNDLE_GUI_IDENTIFIER "dk.interactivevision.pacificwarriors.port"

@@ -131,5 +131,20 @@ std::string vkName(int vk) {
 namespace platform {
 void setRelativeMouse(bool on) { static int cur = -1; if (cur != (int)on) { SDL_SetRelativeMouseMode(on ? SDL_TRUE : SDL_FALSE); cur = on; } }
 std::string takeDroppedFile() { std::string r = g_dropped; g_dropped.clear(); return r; }
+int ask(const std::string& title, const std::string& text, const std::vector<std::string>& buttons) {
+    std::vector<SDL_MessageBoxButtonData> b(buttons.size());
+    for (size_t i = 0; i < buttons.size(); i++) {
+        b[i].flags = (i == 0 ? SDL_MESSAGEBOX_BUTTON_RETURNKEY_DEFAULT : 0) | (i + 1 == buttons.size() ? SDL_MESSAGEBOX_BUTTON_ESCAPEKEY_DEFAULT : 0);
+        b[i].buttonid = (int)i; b[i].text = buttons[i].c_str();
+    }
+    SDL_MessageBoxData d = {};
+    d.flags = 0x40; d.window = g_win; d.title = title.c_str(); d.message = text.c_str();
+    d.numbuttons = (int)b.size(); d.buttons = b.data();
+    int hit = -1;
+    if (SDL_ShowMessageBox(&d, &hit) != 0) return 0;
+    return hit;
+}
+void setTitle(const std::string& t) { if (g_win) SDL_SetWindowTitle(g_win, t.c_str()); }
+void raiseWindow() { if (g_win) SDL_RaiseWindow(g_win); }
 void message(const std::string& title, const std::string& text) { SDL_ShowSimpleMessageBox(0x40 /*INFORMATION*/, title.c_str(), text.c_str(), g_win); }
 }

@@ -37,7 +37,9 @@ build\Release\PacificWarriors.exe
 
 Use any one of these:
 
-* **Drag and drop**: start the game; when it asks, drag `Pw.cue` (with `Pw.bin` next to it) onto the window.
+* **Choose it**: start the game, click **Choose CD image…** and select `Pw.cue` (or `Pw.bin`; keep both in one folder).
+  A progress bar shows while it unpacks.
+* **Drag and drop**: drag `Pw.cue` onto the game window or the app icon.
 * **Side by side**: put `Pw.cue` + `Pw.bin` next to `PacificWarriors.exe` (Windows) or next to `PacificWarriors.app` (macOS) and start the game.
 * **Command line**: `PacificWarriors --import /path/to/Pw.cue [output-folder]`
 
@@ -54,7 +56,12 @@ yourself with `tools/make_intro.py` (needs ffmpeg once).
 
 You can also point the game at an existing installation folder: `PacificWarriors --data <folder>`.
 
-On macOS the CI build is ad-hoc signed; the first time, right-click the app → **Open** (Gatekeeper).
+### Ready-made downloads
+
+Every push to `main` rebuilds the **Releases → "Pacific Warriors (latest build)"** page with two files:
+`PacificWarriors-Mac.dmg` (Apple Silicon) and `PacificWarriors-Windows.exe` (portable, nothing to install), plus
+step-by-step install notes. The builds aren't signed with a paid Apple/Microsoft certificate, so the first launch needs
+one extra click: on macOS, **System Settings → Privacy & Security → Open Anyway**; on Windows, **More info → Run anyway**.
 
 ## Controls (defaults from the original `CONFIGS\KEYS.DAT`, remappable in Options → Control options)
 

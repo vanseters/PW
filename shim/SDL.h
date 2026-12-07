@@ -10,6 +10,7 @@ extern "C" {
 #endif
 typedef uint8_t Uint8; typedef int8_t Sint8; typedef uint16_t Uint16; typedef int16_t Sint16;
 typedef uint32_t Uint32; typedef int32_t Sint32; typedef uint64_t Uint64;
+typedef enum { SDL_FALSE = 0, SDL_TRUE = 1 } SDL_bool;
 typedef struct SDL_Window SDL_Window;
 typedef void* SDL_GLContext;
 typedef struct _SDL_GameController SDL_GameController;
@@ -72,6 +73,12 @@ void SDL_GL_DeleteContext(SDL_GLContext); int SDL_GL_SetSwapInterval(int); void 
 void* SDL_GL_GetProcAddress(const char*); void SDL_GL_GetDrawableSize(SDL_Window*, int*, int*);
 int SDL_PollEvent(SDL_Event*); const Uint8* SDL_GetKeyboardState(int* numkeys);
 Uint32 SDL_GetTicks(void); Uint64 SDL_GetPerformanceCounter(void); Uint64 SDL_GetPerformanceFrequency(void); void SDL_Delay(Uint32 ms);
+typedef struct { Uint32 flags; int buttonid; const char* text; } SDL_MessageBoxButtonData;
+typedef struct { Uint32 flags; SDL_Window* window; const char* title; const char* message; int numbuttons;
+                 const SDL_MessageBoxButtonData* buttons; const void* colorScheme; } SDL_MessageBoxData;
+#define SDL_MESSAGEBOX_BUTTON_RETURNKEY_DEFAULT 1u
+#define SDL_MESSAGEBOX_BUTTON_ESCAPEKEY_DEFAULT 2u
+int SDL_ShowMessageBox(const SDL_MessageBoxData* data, int* buttonid); void SDL_RaiseWindow(SDL_Window*); void SDL_SetWindowTitle(SDL_Window*, const char*);
 int SDL_ShowCursor(int toggle); int SDL_ShowSimpleMessageBox(Uint32 flags, const char* title, const char* message, SDL_Window* window);
 char* SDL_GetBasePath(void); char* SDL_GetPrefPath(const char* org, const char* app); void SDL_free(void*);
 SDL_AudioDeviceID SDL_OpenAudioDevice(const char* device, int iscapture, const SDL_AudioSpec* desired, SDL_AudioSpec* obtained, int allowed_changes);
@@ -79,7 +86,7 @@ void SDL_PauseAudioDevice(SDL_AudioDeviceID dev, int pause_on); void SDL_LockAud
 void SDL_CloseAudioDevice(SDL_AudioDeviceID dev);
 int SDL_NumJoysticks(void); int SDL_IsGameController(int joystick_index); SDL_GameController* SDL_GameControllerOpen(int joystick_index);
 Sint16 SDL_GameControllerGetAxis(SDL_GameController*, SDL_GameControllerAxis); Uint8 SDL_GameControllerGetButton(SDL_GameController*, SDL_GameControllerButton);
-Uint32 SDL_GetRelativeMouseState(int* x, int* y); int SDL_SetRelativeMouseMode(int enabled);
+Uint32 SDL_GetRelativeMouseState(int* x, int* y); int SDL_SetRelativeMouseMode(SDL_bool enabled);
 #ifdef __cplusplus
 }
 #endif

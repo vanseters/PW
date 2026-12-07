@@ -40,9 +40,19 @@ static bool writeFile(const std::string& path, const u8* d, size_t n) {
     fwrite(d, 1, n, f); fclose(f); return true;
 }
 
-int importDisc(const std::string& cuePath, const std::string& outDir, std::string& err) {
+void (*g_importProgress)(float) = nullptr;   // optional UI callback, 0..1
+static void progress(float f) { if (g_importProgress) g_importProgress(f); }
+
+int importDisc(const std::string& pickedPath, const std::string& outDir, std::string& err) {
+    // accept either file of the pair: if the .bin was chosen, use the .cue beside it
+    std::string cuePath = pickedPath;
+    if (cuePath.size() > 4 && lower(cuePath.substr(cuePath.size() - 4)) == ".bin") {
+        std::string base = cuePath.substr(0, cuePath.size() - 4);
+        cuePath = fileExists(base + ".cue") ? base + ".cue" : fileExists(base + ".CUE") ? base + ".CUE" : base + ".cue";
+    }
+    progress(0);
     std::vector<u8> cue;
-    if (!readFile(cuePath, cue)) { err = "cannot read " + cuePath; return 1; }
+    if (!readFile(cuePath, cue)) { err = "Could not find the .cue file (" + cuePath + "). Keep Pw.cue and Pw.bin together in the same folder."; return 1; }
     std::string cs((const char*)cue.data(), cue.size()), binName;
     std::vector<Track> tracks;
     Tokenizer tk(cs);
@@ -58,7 +68,7 @@ int importDisc(const std::string& cuePath, const std::string& outDir, std::strin
     if (!bin) { // tolerate renamed .bin next to the .cue
         binPath = cuePath.substr(0, cuePath.size() - 4) + ".bin"; bin = fopen(binPath.c_str(), "rb");
     }
-    if (!bin) { err = "cannot open the BIN file " + binName; return 1; }
+    if (!bin) { err = "Could not open " + binName + ". Keep Pw.cue and Pw.bin together in the same folder."; return 1; }
     fseek(bin, 0, SEEK_END); long binSize = ftell(bin);
     const int S = 2352;
     auto sector = [&](long n, u8* out2048) { fseek(bin, n * S + 24, SEEK_SET); return fread(out2048, 1, 2048, bin) == 2048; };
@@ -96,6 +106,7 @@ int importDisc(const std::string& cuePath, const std::string& outDir, std::strin
     int count = 0;
     std::vector<u32> seen;
     for (size_t q = 0; q + 60 < table.size(); q++) {
+        if ((q & 1023) == 0) progress(0.05f + 0.45f * q / table.size());
         if (rd32(&table[q + 16]) != 8 || rd32(&table[q + 20]) != 1) continue;
         const char* nm = (const char*)&table[q + 52]; size_t nl = strnlen(nm, table.size() - q - 52);
         if (nl < 3 || nl > 80) continue;
@@ -131,6 +142,7 @@ int importDisc(const std::string& cuePath, const std::string& outDir, std::strin
         std::vector<u8> buf((size_t)S * 256);
         fseek(bin, st * S, SEEK_SET);
         for (long s = st; s < en; s += 256) {
+            if (((s - st) & 4095) == 0) progress(0.5f + 0.5f * s / std::max<long>(1, totalSectors));
             long nsec = std::min<long>(256, en - s);
             size_t got = fread(buf.data(), 1, (size_t)nsec * S, bin); fwrite(buf.data(), 1, got, f);
         }
@@ -140,6 +152,7 @@ int importDisc(const std::string& cuePath, const std::string& outDir, std::strin
     // intro video (pre-converted from pw.avi; Indeo 5 cannot be decoded here)
     std::string pv = (sl == std::string::npos ? "" : cuePath.substr(0, sl + 1)) + "intro.pwv";
     std::vector<u8> iv; if (readFile(pv, iv)) writeFile(joinPath(outDir, "intro.pwv"), iv.data(), iv.size());
+    progress(1);
     logf("import: %d files written to %s", count, outDir.c_str());
     if (count < 50) { err = "only " + std::to_string(count) + " files could be extracted"; return 1; }
     return 0;
