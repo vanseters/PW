@@ -7,21 +7,24 @@ on:
 
 jobs:
   macos-arm64:
-    runs-on: macos-latest            # Apple Silicon runner
+    runs-on: macos-latest        # Apple Silicon runner
     steps:
       - uses: actions/checkout@v4
       - name: Configure
         run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DCMAKE_OSX_ARCHITECTURES=arm64 -DCMAKE_OSX_DEPLOYMENT_TARGET=11.0
       - name: Build
         run: cmake --build build --config Release -j 4
-      - name: Package
+      - name: Package (disk image)
         run: |
           codesign --force --deep -s - build/PacificWarriors.app   # ad-hoc signature (required on Apple Silicon)
-          cd build && ditto -c -k --keepParent PacificWarriors.app PacificWarriors-macOS-arm64.zip
+          mkdir -p dmg
+          cp -R build/PacificWarriors.app "dmg/Pacific Warriors.app"
+          ln -s /Applications dmg/Applications
+          hdiutil create -volname "Pacific Warriors" -srcfolder dmg -ov -format UDZO build/PacificWarriors-Mac.dmg
       - uses: actions/upload-artifact@v4
         with:
-          name: PacificWarriors-macOS-arm64
-          path: build/PacificWarriors-macOS-arm64.zip
+          name: PacificWarriors-Mac
+          path: build/PacificWarriors-Mac.dmg
 
   windows-x64:
     runs-on: windows-latest
@@ -33,11 +36,11 @@ jobs:
         run: cmake --build build --config Release -j 4
       - name: Package
         shell: pwsh
-        run: Compress-Archive -Path build/Release/PacificWarriors.exe -DestinationPath build/PacificWarriors-Windows-x64.zip
+        run: Copy-Item build/Release/PacificWarriors.exe build/PacificWarriors-Windows.exe
       - uses: actions/upload-artifact@v4
         with:
-          name: PacificWarriors-Windows-x64
-          path: build/PacificWarriors-Windows-x64.zip
+          name: PacificWarriors-Windows
+          path: build/PacificWarriors-Windows.exe
 
   linux-x64:
     runs-on: ubuntu-24.04
@@ -51,3 +54,42 @@ jobs:
         with:
           name: PacificWarriors-Linux-x64
           path: build/PacificWarriors
+
+  # Every change to main replaces the "Latest build" download page (the repo's Releases page)
+  release:
+    needs: [macos-arm64, windows-x64]
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+      - name: Publish download page
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cat > notes.md <<'EOF'
+          ## How to install
+
+          **You need:** your copy of the original *Beyond Pearl Harbor: Pacific Warriors* CD image (the files **Pw.cue** and **Pw.bin**, kept together in one folder). If you have **intro.pwv**, put it in that folder too to get the intro movie.
+
+          ### Mac (Apple Silicon: M1 or newer)
+          1. Download **PacificWarriors-Mac.dmg** below and open it.
+          2. Drag **Pacific Warriors** onto the **Applications** folder, then open it from Applications.
+          3. The first time, macOS will say it can't verify the app. Click **Done**, then open **System Settings → Privacy & Security**, scroll down and click **Open Anyway** (enter your Mac password if asked). You only do this once.
+          4. Click **Choose CD image…** and select **Pw.cue**. Wait for the bar to fill, and the game starts.
+
+          ### Windows 10 / 11
+          1. Download **PacificWarriors-Windows.exe** below (if your browser asks, choose **Keep**). Move it wherever you like, e.g. the Desktop.
+          2. Double-click it. If a blue "Windows protected your PC" box appears, click **More info → Run anyway**. You only do this once.
+          3. Click **Choose CD image…** and select **Pw.cue**. Wait for the bar to fill, and the game starts.
+
+          After the first setup the CD image is no longer needed. To update, just download the new version; your settings and progress are kept.
+          EOF
+          gh release delete latest --repo "$GITHUB_REPOSITORY" --cleanup-tag --yes || true
+          gh release create latest dist/PacificWarriors-Mac.dmg dist/PacificWarriors-Windows.exe \
+            --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
+            --title "Pacific Warriors (latest build)" --notes-file notes.md
