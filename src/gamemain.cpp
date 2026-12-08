@@ -185,8 +185,7 @@ static std::string firstTimeSetup(std::string pick) {
             int c = platform::ask("Pacific Warriors - first-time setup",
                 "Welcome!\n\nTo finish setting up, the game needs your copy of the original "
                 "\"Beyond Pearl Harbor: Pacific Warriors\" CD image: the files Pw.cue and Pw.bin, kept together in one folder.\n\n"
-                "Click \"Choose CD image\" and select Pw.cue. This is only needed once.\n\n"
-                "(If intro.pwv is in the same folder, the intro movie is included too.)",
+                "Click \"Choose CD image\" and select Pw.cue. This is only needed once.",
                 {"Choose CD image...", "Quit"});
             if (c != 0) { dir = "quit"; break; }
             pick = platform::openFileDialog("Choose Pw.cue from your Pacific Warriors CD image");

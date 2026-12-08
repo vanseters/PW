@@ -9,7 +9,7 @@ jobs:
   macos-arm64:
     runs-on: macos-latest        # Apple Silicon runner
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
       - name: Configure
         run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DCMAKE_OSX_ARCHITECTURES=arm64 -DCMAKE_OSX_DEPLOYMENT_TARGET=11.0
       - name: Build
@@ -21,7 +21,7 @@ jobs:
           cp -R build/PacificWarriors.app "dmg/Pacific Warriors.app"
           ln -s /Applications dmg/Applications
           hdiutil create -volname "Pacific Warriors" -srcfolder dmg -ov -format UDZO build/PacificWarriors-Mac.dmg
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v6
         with:
           name: PacificWarriors-Mac
           path: build/PacificWarriors-Mac.dmg
@@ -29,7 +29,7 @@ jobs:
   windows-x64:
     runs-on: windows-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
       - name: Configure
         run: cmake -S . -B build -A x64
       - name: Build
@@ -37,7 +37,7 @@ jobs:
       - name: Package
         shell: pwsh
         run: Copy-Item build/Release/PacificWarriors.exe build/PacificWarriors-Windows.exe
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v6
         with:
           name: PacificWarriors-Windows
           path: build/PacificWarriors-Windows.exe
@@ -45,12 +45,12 @@ jobs:
   linux-x64:
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
       - name: Dependencies
         run: sudo apt-get update && sudo apt-get install -y libgl-dev libasound2-dev libpulse-dev libx11-dev libxext-dev libxrandr-dev libxcursor-dev libxi-dev libxss-dev libwayland-dev libxkbcommon-dev
       - name: Build
         run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Release && cmake --build build -j 4
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v6
         with:
           name: PacificWarriors-Linux-x64
           path: build/PacificWarriors
@@ -63,7 +63,7 @@ jobs:
     permissions:
       contents: write
     steps:
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v7
         with:
           path: dist
           merge-multiple: true
@@ -74,20 +74,23 @@ jobs:
           cat > notes.md <<'EOF'
           ## How to install
 
-          **You need:** your copy of the original *Beyond Pearl Harbor: Pacific Warriors* CD image (the files **Pw.cue** and **Pw.bin**, kept together in one folder). If you have **intro.pwv**, put it in that folder too to get the intro movie.
+          **You need:** a Mac with Apple Silicon (M1 or newer, macOS 11+) or a 64-bit Windows 10/11 PC, and your copy of the original *Beyond Pearl Harbor: Pacific Warriors* CD as a disc image: **Pw.cue** and **Pw.bin**, kept together in one folder.
 
-          ### Mac (Apple Silicon: M1 or newer)
+          ### Mac
           1. Download **PacificWarriors-Mac.dmg** below and open it.
           2. Drag **Pacific Warriors** onto the **Applications** folder, then open it from Applications.
-          3. The first time, macOS will say it can't verify the app. Click **Done**, then open **System Settings → Privacy & Security**, scroll down and click **Open Anyway** (enter your Mac password if asked). You only do this once.
-          4. Click **Choose CD image…** and select **Pw.cue**. Wait for the bar to fill, and the game starts.
+          3. The first time, macOS says it can't verify the app. Click **Done**, open **System Settings → Privacy & Security**, scroll down and click **Open Anyway** (enter your Mac password if asked). You only need to do this once.
 
-          ### Windows 10 / 11
-          1. Download **PacificWarriors-Windows.exe** below (if your browser asks, choose **Keep**). Move it wherever you like, e.g. the Desktop.
-          2. Double-click it. If a blue "Windows protected your PC" box appears, click **More info → Run anyway**. You only do this once.
-          3. Click **Choose CD image…** and select **Pw.cue**. Wait for the bar to fill, and the game starts.
+          ### Windows
+          1. Download **PacificWarriors-Windows.exe** below (if your browser warns about it, choose **Keep**). Put it anywhere you like, e.g. the Desktop. There is nothing to install.
+          2. Double-click it. If a blue "Windows protected your PC" box appears, click **More info → Run anyway**. You only need to do this once.
 
-          After the first setup the CD image is no longer needed. To update, just download the new version; your settings and progress are kept.
+          ### First launch (both)
+          Click **Choose CD image…** and select **Pw.cue**. A progress bar fills while the game unpacks your CD (up to a minute), then the game starts. After that the disc image isn't needed any more.
+
+          **Updating:** download the new version and replace the old one. Your settings and progress are kept.
+
+          The security warnings appear because these builds aren't signed with a paid Apple or Microsoft developer certificate. Intro movie, controls and troubleshooting: see the [README](https://github.com/vanseters/PW#readme).
           EOF
           gh release delete latest --repo "$GITHUB_REPOSITORY" --cleanup-tag --yes || true
           gh release create latest dist/PacificWarriors-Mac.dmg dist/PacificWarriors-Windows.exe \

@@ -2,7 +2,11 @@
 """Convert the original intro (pw.avi, Intel Indeo 5 + GSM audio) into the engine's PWV1 format.
 
 Requires ffmpeg on PATH (only for this one-time conversion).
-usage: python3 make_intro.py path/to/pw.avi path/to/data/intro.pwv
+
+usage:
+  python3 make_intro.py                          # find the game's imported data folder automatically
+  python3 make_intro.py <data folder>            # read <data folder>/pw.avi, write <data folder>/intro.pwv
+  python3 make_intro.py <pw.avi> <intro.pwv>
 
 PWV1 layout:
   'PWV1', u32 width, u32 height, u32 fps, u32 frames, u32 audioRate
@@ -10,7 +14,24 @@ PWV1 layout:
   per frame: u32 n, u8 key, zlib(planes)   planes = Y(w*h) U(w/4*h/4) V(w/4*h/4), 7-bit (value>>1);
              non-key frames store the byte-wise difference to the previous frame.
 """
-import subprocess, sys, struct, zlib
+import os, shutil, subprocess, sys, struct, zlib
+
+def default_data_dir():
+    """The folder the game imports the CD into (SDL_GetPrefPath("InterActive Vision", "Pacific Warriors") + "data")."""
+    home = os.path.expanduser('~')
+    if sys.platform == 'darwin':
+        base = os.path.join(home, 'Library', 'Application Support')
+    elif os.name == 'nt':
+        base = os.environ.get('APPDATA', os.path.join(home, 'AppData', 'Roaming'))
+    else:
+        base = os.environ.get('XDG_DATA_HOME', os.path.join(home, '.local', 'share'))
+    return os.path.join(base, 'InterActive Vision', 'Pacific Warriors', 'data')
+
+def find_avi(folder):
+    for name in os.listdir(folder):
+        if name.lower() == 'pw.avi':
+            return os.path.join(folder, name)
+    return None
 
 def main(src, dst):
     w, h, fps = 320, 240, 15
@@ -37,4 +58,23 @@ def main(src, dst):
     print(f'wrote {dst}: {n} frames, {len(out) / 1e6:.1f} MB')
 
 if __name__ == '__main__':
-    main(sys.argv[1], sys.argv[2])
+    args = sys.argv[1:]
+    if len(args) == 2:
+        src, dst = args
+    elif len(args) <= 1:
+        folder = args[0] if args else default_data_dir()
+        if not os.path.isdir(folder):
+            sys.exit(f"Can't find the game's data folder:\n  {folder}\n"
+                     "Launch Pacific Warriors once and import your CD first, or pass the data folder as an argument.")
+        src = find_avi(folder)
+        if not src:
+            sys.exit(f"pw.avi isn't in {folder}. Import your CD in the game first.")
+        dst = os.path.join(folder, 'intro.pwv')
+    else:
+        sys.exit(__doc__)
+    if not shutil.which('ffmpeg'):
+        sys.exit("ffmpeg wasn't found. Install it from https://ffmpeg.org/download.html "
+                 "(Mac with Homebrew: brew install ffmpeg), then run this again.")
+    print(f'Converting {src} ...')
+    main(src, dst)
+    print('Done. The intro will play the next time you start the game.')

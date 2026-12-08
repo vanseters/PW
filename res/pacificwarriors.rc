@@ -10,6 +10,9 @@ BEGIN
       VALUE "FileDescription", "Beyond Pearl Harbor: Pacific Warriors (source port)"
       VALUE "ProductName", "Pacific Warriors"
       VALUE "FileVersion", "1.0.0"
+      VALUE "ProductVersion", "1.0.0"
+      VALUE "OriginalFilename", "PacificWarriors.exe"
+      VALUE "LegalCopyright", "Unofficial source port, GPL-3.0"
     END
   END
   BLOCK "VarFileInfo"

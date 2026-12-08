@@ -29,7 +29,7 @@ elseif(APPLE)
   target_link_libraries(PacificWarriors PRIVATE "-framework AppKit")
   set_target_properties(PacificWarriors PROPERTIES
     MACOSX_BUNDLE_BUNDLE_NAME "Pacific Warriors"
-    MACOSX_BUNDLE_GUI_IDENTIFIER "dk.interactivevision.pacificwarriors.port"
+    MACOSX_BUNDLE_GUI_IDENTIFIER "io.github.vanseters.pacificwarriors"
     MACOSX_BUNDLE_SHORT_VERSION_STRING "${PROJECT_VERSION}"
     MACOSX_BUNDLE_INFO_PLIST ${CMAKE_CURRENT_SOURCE_DIR}/res/Info.plist.in)
 else()
