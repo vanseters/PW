@@ -6,8 +6,10 @@
 
 namespace audio {
 struct Sample { std::vector<i16> pcm; int rate = 22050; int channels = 1; std::string name; };
-struct Voice { Sample* s = nullptr; double pos = 0; float vol = 1, pitch = 1, pan = 0; bool loop = false; bool active = false; int channel = 0; bool paused = false; };
+struct Voice { Sample* s = nullptr; double pos = 0; float vol = 1, pitch = 1, pan = 0; bool loop = false; bool active = false; int channel = 0; bool paused = false; unsigned gen = 0; };
 static const int NV = 48, MUSIC_RATE = 44100;
+static const int MAX_LOOPS = NV - 16;            // always leave room for one-shot sounds (explosions, hits)
+static unsigned g_gen = 0;
 static SDL_AudioDeviceID g_dev = 0;
 static int g_rate = 44100;
 static Voice g_voices[NV];
@@ -128,18 +130,33 @@ Sample* load(const std::string& path) {
     Sample* r = s.get(); g_cache[k] = std::move(s); return r;
 }
 
+// handle = generation * 64 + slot
+static int slotOf(int h) {
+    if (h < 0) return -1;
+    int slot = h % 64; unsigned gen = (unsigned)(h / 64);
+    if (slot >= NV || g_voices[slot].gen != gen || !g_voices[slot].active) return -1;
+    return slot;
+}
 int play(Sample* s, float vol, float pitch, float pan, bool loop, int channel) {
     if (!s || !g_dev) return -1;
     lock();
+    if (loop) {
+        int loops = 0; for (auto& v : g_voices) if (v.active && v.loop) loops++;
+        if (loops >= MAX_LOOPS) { unlock(); return -1; }
+    }
     int best = -1;
     for (int i = 0; i < NV; i++) if (!g_voices[i].active) { best = i; break; }
     if (best < 0) { float mv = 1e9f; for (int i = 0; i < NV; i++) if (!g_voices[i].loop && g_voices[i].vol < mv) { mv = g_voices[i].vol; best = i; } }
-    if (best >= 0) { Voice& v = g_voices[best]; v.s = s; v.pos = 0; v.vol = vol; v.pitch = pitch; v.pan = pan; v.loop = loop; v.active = true; v.channel = channel; v.paused = false; }
-    unlock(); return best;
+    int h = -1;
+    if (best >= 0) {
+        Voice& v = g_voices[best]; v.s = s; v.pos = 0; v.vol = vol; v.pitch = pitch; v.pan = pan; v.loop = loop; v.active = true; v.channel = channel; v.paused = false;
+        g_gen = g_gen % 0xFFFFFFu + 1; v.gen = g_gen; h = (int)(g_gen * 64 + best);
+    }
+    unlock(); return h;
 }
-void setVoice(int i, float vol, float pitch, float pan) { if (i < 0 || i >= NV) return; lock(); g_voices[i].vol = vol; g_voices[i].pitch = pitch; g_voices[i].pan = pan; unlock(); }
-void stop(int i) { if (i < 0 || i >= NV) return; lock(); g_voices[i].active = false; unlock(); }
-bool playing(int i) { return i >= 0 && i < NV && g_voices[i].active; }
+void setVoice(int h, float vol, float pitch, float pan) { lock(); int i = slotOf(h); if (i >= 0) { g_voices[i].vol = vol; g_voices[i].pitch = pitch; g_voices[i].pan = pan; } unlock(); }
+void stop(int h) { lock(); int i = slotOf(h); if (i >= 0) g_voices[i].active = false; unlock(); }
+bool playing(int h) { lock(); bool r = slotOf(h) >= 0; unlock(); return r; }
 void stopAll() { lock(); for (auto& v : g_voices) v.active = false; unlock(); }
 void setVolume(int c, float v) { if (c >= 0 && c < 3) g_chanVol[c] = clampf(v, 0, 1); }
 float volume(int c) { return c >= 0 && c < 3 ? g_chanVol[c] : 0; }
@@ -165,9 +182,36 @@ int playNamed(const std::string& name, const Vec3* pos, float pitch) {
 void updateNamed(int voice, const std::string& name, const Vec3& pos, float pitch) {
     const SoundDef* d = defs::sound(name); if (!d || voice < 0) return;
     float vol, pan; spatial(d, &pos, vol, pan);
-    Sample* s = g_voices[voice].s;
+    lock(); int i = slotOf(voice); Sample* s = i >= 0 ? g_voices[i].s : nullptr; unlock();
+    if (i < 0) return;
     setVoice(voice, vol, pitch * (float)d->freq / (float)std::max(1, s ? s->rate : 22050), pan);
 }
+void gunShot(GunSound& g, const std::string& name, const Vec3* pos, int tick, int gap, bool overlap) {
+    const SoundDef* d = defs::sound(name); if (!d) return;
+    g.lastShot = tick; g.gap = gap;
+    if (d->loop) {
+        if (g.name == name && playing(g.voice)) { if (pos) updateNamed(g.voice, name, *pos, 1.f); return; }
+        stop(g.voice); g.voice = playNamed(name, pos); g.name = name;
+    } else {
+        if (g.name != name || overlap || !playing(g.voice)) {
+            if (g.name != name) stop(g.voice);
+            g.voice = playNamed(name, pos); g.name = name;
+        }
+    }
+}
+void gunUpdate(GunSound& g, const Vec3* pos, int tick) {
+    if (g.voice < 0) return;
+    const SoundDef* d = defs::sound(g.name);
+    if (!d || !d->loop) return;                                   // one-shots end by themselves
+    if (tick - g.lastShot > g.gap || !playing(g.voice)) { gunStop(g); return; }
+    if (pos) updateNamed(g.voice, g.name, *pos, 1.f);
+}
+void gunStop(GunSound& g) {
+    const SoundDef* d = defs::sound(g.name);
+    if (d && d->loop) stop(g.voice);                              // let one-shots finish naturally
+    g.voice = -1; g.lastShot = -1000000;
+}
+
 int speech(const std::string& file) {
     std::string f = file; if (f.find('.') == std::string::npos) f += ".wav";
     Sample* s = load("a_pp\\english\\" + f); if (!s) return -1;

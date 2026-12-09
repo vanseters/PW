@@ -53,9 +53,11 @@ struct Cannon : Entity {
     float towerY = 0, barrelY = 0, yawSpeed = 0.03f, pitchSpeed = 0.03f, pitchMin = 0, pitchMax = 80;
     float tyaw = 0, tpitch = 0.3f; int fireRate = 50, cooldown = 0, gunIdx = 0; float range = 5000; bool oneAtATime = false;
     struct Gun { Vec3 p; int type; float speed; };
-    std::vector<Gun> guns; std::string snd;
+    std::vector<Gun> guns; std::string snd; audio::GunSound gunSnd;
+    ~Cannon() { audio::gunStop(gunSnd); }
     void think(World& w) override {
         if (cooldown > 0) cooldown--;
+        { Vec3 p = pos; audio::gunUpdate(gunSnd, &p, age); }
         Entity* t = w.player; if (!t || t->dead || playerRespawning(t)) return;
         Vec3 piv = pos + Vec3(0, towerY + barrelY, 0);
         Vec3 d = t->pos + t->vel * 10.f - piv; float dist = length(d);
@@ -75,7 +77,7 @@ struct Cannon : Entity {
             };
             if (oneAtATime && !guns.empty()) { fireOne(guns[gunIdx % guns.size()]); gunIdx++; }
             else for (auto& g : guns) fireOne(g);
-            if (!snd.empty()) { Vec3 p = pos; audio::playNamed(snd, &p); }
+            if (!snd.empty()) { Vec3 p = pos; audio::gunShot(gunSnd, snd, &p, age, fireRate + 6, true); }
         }
     }
     void draw(World& w) override {
@@ -258,7 +260,7 @@ struct Powerup : Entity {
 struct Plane : Entity {
     float speed = 5, turnRate = 0.013f, diveRate = 0.004f; int fireRate = 6, cool = 0, burst = 0;
     std::vector<Vec3> guns; std::vector<Vec3> props; Model* prop = nullptr; float spin = 0;
-    std::string wsnd, esnd; int engineVoice = -1; bool stealth = false;
+    std::string wsnd, esnd; int engineVoice = -1; bool stealth = false; audio::GunSound gunSnd;
     int mode = 0; int modeTimer = 0;  // 0 patrol, 1 attack, 2 break-off
     float roll = 0; bool crashing = false; int crashT = 0; Vec3 scoutCenter; float scoutAngle = 0;
     void think(World& w) override {
@@ -269,6 +271,7 @@ struct Plane : Entity {
             if (age % 2 == 0) spawnSmoke(w, pos, 3.f, 40);
             if (pos.y > terrain::groundY(pos.x, pos.z) - 2 || crashT > 150) { w.explosion(pos, "big", this); if (pos.y > -1) spawnSplash(w, pos); remove = true; }
             if (engineVoice >= 0) audio::stop(engineVoice), engineVoice = -1;
+            audio::gunStop(gunSnd);
             return;
         }
         Entity* p = w.player; bool pAlive = p && !p->dead && !playerRespawning(p);
@@ -318,11 +321,14 @@ struct Plane : Entity {
                 int rate = (int)(fireRate * (w.difficulty == 0 ? 1.6f : w.difficulty == 2 ? 0.8f : 1.f));
                 cool = std::max(2, rate);
                 for (auto& g : guns) fireBullet(w, this, toWorld(g), fwd(), 0, speed, TEAM_ENEMY);
-                if (!wsnd.empty()) { Vec3 pp = pos; audio::playNamed(wsnd, &pp); }
+                if (!wsnd.empty()) { Vec3 pp = pos; audio::gunShot(gunSnd, wsnd, &pp, age, cool + 6, true); }
             }
         }
+        { Vec3 pp = pos; audio::gunUpdate(gunSnd, &pp, age); }
         if (!esnd.empty()) {
-            if (engineVoice < 0 || !audio::playing(engineVoice)) { Vec3 pp = pos; if (length(pp - render::cameraPos()) < 1500) engineVoice = audio::playNamed(esnd, &pp); }
+            float camDist = length(pos - render::cameraPos());
+            if (engineVoice < 0 || !audio::playing(engineVoice)) { Vec3 pp = pos; if (camDist < 1500) engineVoice = audio::playNamed(esnd, &pp); }
+            else if (camDist > 1800) { audio::stop(engineVoice); engineVoice = -1; }   // out of earshot: free the voice
             else audio::updateNamed(engineVoice, esnd, pos, 1.f);
         }
         if (hp < maxHp * 0.4f && age % 3 == 0) spawnSmoke(w, pos, 2.f, 30);
@@ -345,7 +351,7 @@ struct Plane : Entity {
         if (prop) drawPropellers(*this, prop, props, spin);
         else for (auto& pp : props) drawPropDisc(*this, pp, spin, 2.2f);
     }
-    ~Plane() { if (engineVoice >= 0) audio::stop(engineVoice); }
+    ~Plane() { if (engineVoice >= 0) audio::stop(engineVoice); audio::gunStop(gunSnd); }
 };
 
 // ======================================================================== factory

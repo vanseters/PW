@@ -3,21 +3,24 @@
 #include "audio.h"
 
 // Player flight model. Structure follows player::think @0x41b3d0:
-//  - heading (+0x14c) and pitch (+0x148) accumulate from stick input scaled by "steering" (turn, pitch)
-//  - axes = RotY(heading) * RotX(pitch); visual roll offset (+0x150) accumulates with turn input and decays x0.9/tick,
-//    base roll (+0xe8) decays x0.99/tick
+//  - orientation is kept as yaw/pitch/roll (+0xe4/+0xe0/+0xe8). Stick input feeds turn and pitch *rates*
+//    (+0x14c += turn*steering*0.1*dt, +0x148 += pitch*steering*0.14*dt) which are applied as rotations in the
+//    plane's own frame each tick (M = M * RotY(rate) * RotX(rate)), then decay x0.9/tick (momentum).
+//    Yaw/pitch/roll are read back out of the matrix; the true roll decays x0.99/tick (self-levelling).
+//  - visual bank (+0x150) += turn*steering*2.6*dt, decays x0.9/tick; drawn roll = roll + bank
 //  - speed (+0x16c) steps +-0.1 per tick between entlist "speed min max"; dive boost (+0x28c) +0.07/tick up to 3
 //    while the nose points down (forward.y > 0.35), else x0.96
 //  - energy (+0xcc) decays by one every 32 ticks while above the nominal maximum
 struct Player : Entity {
     float heading = 0, pitchA = 0, rollBase = 0, rollOff = 0, speed = 4, boost = 0, spdMin = 3.7f, spdMax = 9;
+    float yawRate = 0, pitchRate = 0;   // +0x14c / +0x148
     float steerPitch = 1, steerTurn = 1;
     float energy = 100;
     int respawn = 0;              // ticks until respawn (0 = alive)
     int fireCool[3] = {0, 0, 0}, specCool = 0;
     std::vector<Vec3> weaponPos, wingSpots, windTrails, props;
     Model* prop = nullptr; float spin = 0;
-    int engineVoice = -1, gunVoice = -1; std::string esnd, wsnd;
+    int engineVoice = -1; audio::GunSound gunSnd; std::string esnd, wsnd;
     // input
     float inPitch = 0, inTurn = 0; bool inFire = false, inSpecial = false, inUp = false, inDown = false, inCyclePri = false, inCycleSec = false; int inSel = -1;
     // carrier take-off / landing
@@ -26,10 +29,10 @@ struct Player : Entity {
     int beamTargetId = 0;
     struct TP { Vec3 p; float a; }; std::vector<std::vector<TP>> trails; bool trailOn = false;
 
-    void place(const Vec3& p, float yaw) { pos = p; heading = yaw; pitchA = 0; rollBase = 0; rollOff = 0; speed = std::max(spdMin, 4.f); boost = 0; updateRot(); }
+    void place(const Vec3& p, float yaw) { pos = p; heading = yaw; pitchA = 0; rollBase = 0; rollOff = 0; yawRate = pitchRate = 0; speed = std::max(spdMin, 4.f); boost = 0; updateRot(); }
     void updateRot() {
         Mat3 m = Mat3::rotY(heading) * Mat3::rotX(pitchA);
-        rot = m * Mat3::rotZ(rollBase + rollOff);
+        rot = m * Mat3::rotZ(rollBase + rollOff);   // positive roll = right wing down
         Vec3 f = m.col(2); ori = Vec3(asinf(clampf(-f.y, -1, 1)), heading, rollBase + rollOff);
     }
 
@@ -43,8 +46,10 @@ struct Player : Entity {
     }
 
     int carrierId = 0;
+    ~Player() { if (engineVoice >= 0) audio::stop(engineVoice); audio::gunStop(gunSnd); }
     void think(World& w) override {
         spin += 1.1f;
+        audio::gunUpdate(gunSnd, nullptr, age);      // stops the gun loop shortly after the last shot, whatever else happens
         carrier = w.byId(carrierId); if (!carrier) carrierId = 0;
         if (w.levelFailed) return;
         if (respawn > 0) {
@@ -53,7 +58,7 @@ struct Player : Entity {
                 // respawn where we died, lifted 100 units above the ground (@0x41b7af)
                 float gy = std::min(terrain::groundY(pos.x, pos.z), 0.f);
                 if (pos.y > gy - 100.f) pos.y = gy - 100.f;
-                energy = 100; dead = false; remove = false; pitchA = 0; rollBase = rollOff = 0; boost = 0; speed = std::max(spdMin, 4.f);
+                energy = 100; dead = false; remove = false; pitchA = 0; rollBase = rollOff = 0; yawRate = pitchRate = 0; boost = 0; speed = std::max(spdMin, 4.f);
                 updateRot();
             }
             return;
@@ -64,6 +69,7 @@ struct Player : Entity {
             speed = std::min(spdMin + 0.5f, speed + 0.06f);
             deckLocal.z += speed;
             Model* cm = carrier->model; float front = cm ? cm->bbmax.z : 80.f;
+            yawRate = pitchRate = 0;
             if (deckLocal.z < front) { pos = carrier->toWorld(deckLocal); heading = carrier->ori.y; pitchA = 0; }
             else { pitchA += 0.004f; pos += fwd() * speed; if (takeoffT > 40 && deckLocal.z > front + 60) takeoffT = -1; deckLocal.z += 0; }
             updateRot(); vel = fwd() * speed;
@@ -81,6 +87,7 @@ struct Player : Entity {
                 Vec3 tgt = landPhase == 0 ? approach : touch;
                 if (landPhase == 0 && length(approach - pos) < 120.f) landPhase = 1;
                 Vec3 d = tgt - pos; float want = atan2f(d.x, d.z), wantP = atan2f(-d.y, sqrtf(d.x * d.x + d.z * d.z));
+                yawRate = pitchRate = 0; rollBase *= 0.95f; rollOff *= 0.9f;
                 heading += clampf(wrapAngle(want - heading), -0.03f, 0.03f);
                 pitchA += clampf(wantP - pitchA, -0.02f, 0.02f);
                 speed = std::max(spdMin, speed - 0.02f); boost = 0;
@@ -94,7 +101,7 @@ struct Player : Entity {
         }
         if (landPhase == 2 && carrier) {   // rolling out on the deck
             speed = std::max(0.f, speed - 0.08f); deckLocal.z += speed;
-            pos = carrier->toWorld(deckLocal); heading = carrier->ori.y; pitchA = 0; rollOff *= 0.8f; updateRot(); vel = Vec3();
+            pos = carrier->toWorld(deckLocal); heading = carrier->ori.y; pitchA = 0; rollOff *= 0.8f; rollBase = 0; yawRate = pitchRate = 0; updateRot(); vel = Vec3();
             return;
         }
         // --- weapons selection
@@ -105,17 +112,26 @@ struct Player : Entity {
         // --- speed
         if (inUp && speed < spdMax) speed = std::min(spdMax, speed + 0.1f);
         if (inDown && speed > spdMin) speed = std::max(spdMin, speed - 0.1f);
-        // --- steering (rates tuned to the original feel; turn/pitch scaled by entlist "steering")
-        const float TURN_K = 0.042f, PITCH_K = 0.045f;
-        heading = wrapAngle(heading + inTurn * steerTurn * TURN_K);
-        pitchA += inPitch * steerPitch * PITCH_K;
-        rollOff += -inTurn * steerTurn * 0.12f;
-        rollOff *= 0.9f; rollBase *= 0.99f;
-        if (pitchA > PI) pitchA -= TWO_PI; if (pitchA < -PI) pitchA += TWO_PI;
-        // stall: nose falls when flying slowly straight up
+        // --- steering (@0x41c291): stick input builds up turn/pitch rates, which act in the plane's own frame
+        yawRate += inTurn * steerTurn * 0.1f * THINK_DT;
+        rollOff += inTurn * steerTurn * 2.6f * THINK_DT;        // visual bank: into the turn
+        pitchRate += inPitch * steerPitch * 0.14f * THINK_DT;
+        {
+            Mat3 M = Mat3::rotY(heading) * Mat3::rotX(pitchA) * Mat3::rotZ(rollBase) * Mat3::rotY(yawRate) * Mat3::rotX(pitchRate);
+            // read yaw / pitch / roll back out of the matrix (@0x41c3ac)
+            Vec3 fw = M.col(2);
+            float horiz = sqrtf(fw.x * fw.x + fw.z * fw.z);
+            if (horiz > 1e-6f) heading = atan2f(fw.x, fw.z);
+            pitchA = atan2f(-fw.y, horiz);
+            Mat3 R = Mat3::rotX(-pitchA) * Mat3::rotY(-heading) * M;   // = RotZ(roll)
+            rollBase = atan2f(R.m[3], R.m[0]);
+        }
+        // stall: nose falls when flying slowly straight up (@0x41c742)
         Mat3 m = Mat3::rotY(heading) * Mat3::rotX(pitchA);
         Vec3 f = m.col(2);
-        if (f.y < -0.75f && speed < spdMin + 0.6f) pitchA -= 0.171f * THINK_DT;
+        if (f.y < -0.75f && speed < spdMin + 0.6f) { pitchRate -= 0.171f * THINK_DT; pitchA -= 0.02f * THINK_DT; }
+        rollBase *= 0.99f; rollOff *= 0.9f;
+        yawRate *= 0.9f; pitchRate *= 0.9f;                      // momentum fades (@0x41cbea)
         // altitude ceiling
         if (pos.y < -1800.f && f.y < 0) pitchA -= 0.01f;
         // dive boost
@@ -152,7 +168,7 @@ struct Player : Entity {
         for (auto& c : fireCool) if (c > 0) c--;
         if (specCool > 0) specCool--;
         if (inFire) firePrimary(w), fireSecondary(w);
-        else { if (gunVoice >= 0) { audio::stop(gunVoice); gunVoice = -1; } }
+        else audio::gunStop(gunSnd);
         if (!inFire || s.secondary != SEC_LIGHTNING) beamTargetId = 0;
         if (inSpecial && specCool <= 0) fireSpecial(w);
         // wing-tip wind trails (ribbons) while turning hard
@@ -178,7 +194,7 @@ struct Player : Entity {
         spawnDebris(w, pos, 10, 1.f);
         dead = true; respawn = 200; w.ps.lives--;
         if (engineVoice >= 0) audio::stop(engineVoice), engineVoice = -1;
-        if (gunVoice >= 0) audio::stop(gunVoice), gunVoice = -1;
+        audio::gunStop(gunSnd);
         // lose weapon power on death
         for (int i = 0; i < PRI_COUNT; i++) w.ps.primaryLevel[i] = std::max(i == 0 ? 1 : 0, w.ps.primaryLevel[i] - 1);
         if (w.ps.primaryLevel[w.ps.primary] == 0) w.ps.primary = PRI_MGUN;
@@ -202,7 +218,7 @@ struct Player : Entity {
             }
         }
         spawnSprite(w, toWorld(Vec3(0, 0, 5)), "muzzleflash", 2.5f, 2, BLEND_ADD);
-        if (gunVoice < 0 || !audio::playing(gunVoice)) gunVoice = audio::playNamed(s.primary == PRI_MGUN ? (wsnd.empty() ? "mgun_1" : wsnd) : s.primary == PRI_GLOW ? "mgun_2" : "revo");
+        audio::gunShot(gunSnd, s.primary == PRI_MGUN ? (wsnd.empty() ? "mgun_1" : wsnd) : s.primary == PRI_GLOW ? "mgun_2" : "revo", nullptr, age, 8, false);
     }
     void fireSecondary(World& w) {
         PlayerState& s = w.ps; if (s.secondary < 0) return; int lvl = std::max(1, s.secondaryLevel[s.secondary]);
